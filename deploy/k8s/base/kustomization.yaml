@@ -49,6 +49,14 @@ configMapGenerator:
       - ../../../backend/migrations/000008_create_alert_channels.down.sql
       - ../../../backend/migrations/000009_create_alert_dispatches.up.sql
       - ../../../backend/migrations/000009_create_alert_dispatches.down.sql
+      - ../../../backend/migrations/000010_add_alert_dispatches_delivery_status.up.sql
+      - ../../../backend/migrations/000010_add_alert_dispatches_delivery_status.down.sql
+      - ../../../backend/migrations/000011_create_device_tokens.up.sql
+      - ../../../backend/migrations/000011_create_device_tokens.down.sql
+      - ../../../backend/migrations/000012_encrypt_device_tokens.up.sql
+      - ../../../backend/migrations/000012_encrypt_device_tokens.down.sql
+      - ../../../backend/migrations/000013_finalize_device_tokens_encryption.up.sql
+      - ../../../backend/migrations/000013_finalize_device_tokens_encryption.down.sql
 
 labels:
   - includeSelectors: false

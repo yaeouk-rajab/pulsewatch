@@ -44,6 +44,36 @@ to finish before returning. See the script's own header comment and
 section for the full rollout/migration/agent-compatibility contract this
 enforces.
 
+## Rolling back
+
+```
+kubectl -n <namespace> rollout undo deployment/backend
+kubectl -n <namespace> rollout status deployment/backend
+```
+
+A release that cannot start makes `rollout.sh` exit non-zero, and the old pod
+keeps serving (`maxUnavailable: 0`) until you roll back. This restores the
+previous image only: it does not reverse migrations.
+
+## Testing the deployment on a throwaway cluster
+
+`kind-test.sh` runs the real `rollout.sh` against a local
+[kind](https://kind.sigs.k8s.io/) cluster: first install, smoke test, schema
+version and NetworkPolicy checks, a deliberately broken release, and rollback.
+CI's `deploy-kind` job runs it on pull requests and on `main`, and images are
+published only if it passes. Locally (needs Docker, `kind`, `kubectl`,
+`kustomize`):
+
+```
+docker build -t pulsewatch-backend:ci ../../backend
+docker build -t pulsewatch-frontend:ci ../../frontend
+kind create cluster --name pulsewatch --config kind-cluster.yaml
+./kind-test.sh pulsewatch-backend:ci pulsewatch-frontend:ci
+kind delete cluster --name pulsewatch
+```
+
+It does not cover Terraform, cert-manager or TLS.
+
 ## Validating changes offline (no cluster required)
 
 ```

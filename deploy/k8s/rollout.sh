@@ -30,7 +30,9 @@ BACKEND_IMAGE="${2:?backend image required, e.g. ghcr.io/OWNER/pulsewatch-backen
 FRONTEND_IMAGE="${3:?frontend image required, e.g. ghcr.io/OWNER/pulsewatch-frontend:TAG}"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-OVERLAY_DIR="${SCRIPT_DIR}/overlays/production"
+# Both overridable for the kind deployment test (kind-test.sh).
+OVERLAY_DIR="${OVERLAY_DIR:-${SCRIPT_DIR}/overlays/production}"
+ROLLOUT_TIMEOUT="${ROLLOUT_TIMEOUT:-180s}"
 
 echo "==> Setting image tags for this rollout"
 (
@@ -42,6 +44,18 @@ echo "==> Rendering manifests (kubectl kustomize, --load-restrictor LoadRestrict
 RENDERED="$(mktemp)"
 trap 'rm -f "${RENDERED}"' EXIT
 kubectl kustomize --load-restrictor LoadRestrictionsNone "${OVERLAY_DIR}" > "${RENDERED}"
+
+# On a first install there is no database yet, so Postgres has to be up
+# before the migration Job can connect to it. On later rollouts this is a
+# no-op.
+echo "==> Phase 0: Postgres"
+python3 -c "
+import sys, yaml
+docs = yaml.safe_load_all(open('${RENDERED}'))
+keep = ('StatefulSet', 'Service', 'NetworkPolicy')
+print(yaml.safe_dump_all([d for d in docs if d and d['kind'] in keep and d['metadata']['name'].startswith('postgres')]))
+" | kubectl -n "${NAMESPACE}" apply -f -
+kubectl -n "${NAMESPACE}" rollout status statefulset/postgres --timeout="${ROLLOUT_TIMEOUT}"
 
 echo "==> Phase 1: migration Job"
 # Delete any prior completed Job first — a Job's pod template is
@@ -66,9 +80,9 @@ echo "==> Phase 2: applying platform/data-layer objects and workload Deployments
 kubectl -n "${NAMESPACE}" apply -f "${RENDERED}"
 
 echo "==> Waiting for backend rollout"
-kubectl -n "${NAMESPACE}" rollout status deployment/backend --timeout=180s
+kubectl -n "${NAMESPACE}" rollout status deployment/backend --timeout="${ROLLOUT_TIMEOUT}"
 
 echo "==> Waiting for frontend rollout"
-kubectl -n "${NAMESPACE}" rollout status deployment/frontend --timeout=180s
+kubectl -n "${NAMESPACE}" rollout status deployment/frontend --timeout="${ROLLOUT_TIMEOUT}"
 
 echo "==> Done. backend=${BACKEND_IMAGE} frontend=${FRONTEND_IMAGE}"

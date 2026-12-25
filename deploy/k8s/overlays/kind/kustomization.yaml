@@ -1,0 +1,27 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# The throwaway-cluster variant of ../../base, used by ../../kind-test.sh.
+# Same workloads as production; only the Ingress differs, because a kind
+# cluster has no public hostname for cert-manager to issue a certificate for.
+resources:
+  - ../../base
+
+# rollout.sh overwrites these with the images it is given.
+images:
+  - name: pulsewatch-backend
+    newTag: ci
+  - name: pulsewatch-frontend
+    newTag: ci
+
+patches:
+  - target:
+      kind: Ingress
+      name: pulsewatch
+    patch: |-
+      - op: remove
+        path: /metadata/annotations
+      - op: remove
+        path: /spec/tls
+      - op: remove
+        path: /spec/rules/0/host
