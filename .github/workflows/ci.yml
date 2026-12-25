@@ -395,6 +395,8 @@ jobs:
     permissions:
       contents: read
       packages: write
+      attestations: write
+      id-token: write # sign the build provenance
     steps:
       - name: Pull Docker Hub images through mirror.gcr.io
         # Docker Hub rate-limits anonymous pulls and has outages. As a daemon
@@ -424,6 +426,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        id: backend
         with:
           context: ./backend
           push: true
@@ -432,9 +435,24 @@ jobs:
             ghcr.io/${{ github.repository_owner }}/pulsewatch-backend:${{ github.sha }}
 
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        id: frontend
         with:
           context: ./frontend
           push: true
           tags: |
             ghcr.io/${{ github.repository_owner }}/pulsewatch-frontend:latest
             ghcr.io/${{ github.repository_owner }}/pulsewatch-frontend:${{ github.sha }}
+
+      # Signed here, by the job that built the images; release.yml verifies it.
+      - uses: actions/attest@v4
+        with:
+          subject-name: ghcr.io/${{ github.repository_owner }}/pulsewatch-backend
+          subject-digest: ${{ steps.backend.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false
+      - uses: actions/attest@v4
+        with:
+          subject-name: ghcr.io/${{ github.repository_owner }}/pulsewatch-frontend
+          subject-digest: ${{ steps.frontend.outputs.digest }}
+          push-to-registry: true
+          create-storage-record: false

@@ -7,6 +7,9 @@ versioning follows [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- Tag-triggered releases: pushing `vX.Y.Z` on `main` publishes a GitHub
+  Release for the images CI built and deploy-tested, with verified build
+  provenance, SBOMs and checksums.
 - Live dashboard push over Server-Sent Events (ADR-0010): `GET /api/v1/events`
   streams real `target_status` and `incident` (opened/resolved) events to
   connected operator sessions, sourced from the exact same write path
