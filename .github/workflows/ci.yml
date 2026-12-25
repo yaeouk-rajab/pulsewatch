@@ -45,7 +45,7 @@ jobs:
         with:
           # Exact patch: the runner cache lagged at 1.26.8, which govulncheck flags
           # (stdlib advisories fixed in 1.26.9). Raise this on each Go security release.
-          go-version: "1.26.10"
+          go-version: "1.26.12"
           cache-dependency-path: backend/go.sum
 
       - name: go vet
@@ -299,7 +299,7 @@ jobs:
         with:
           # Exact patch: the runner cache lagged at 1.26.8, which govulncheck flags
           # (stdlib advisories fixed in 1.26.9). Raise this on each Go security release.
-          go-version: "1.26.10"
+          go-version: "1.26.12"
           cache-dependency-path: serverless/otlp-normalizer/go.sum
 
       - name: go vet
@@ -350,7 +350,7 @@ jobs:
 
       - uses: actions/setup-go@v7
         with:
-          go-version: "1.26.10"
+          go-version: "1.26.12"
           cache: false
 
       - name: Install kind and kustomize
