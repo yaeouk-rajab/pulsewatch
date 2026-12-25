@@ -350,7 +350,9 @@ jobs:
 
       - uses: actions/setup-go@v7
         with:
-          go-version: "1.26.12"
+          # Only used to install kind and kustomize (the app is built by its
+          # Dockerfiles); kustomize v5.8.3 needs Go 1.27.
+          go-version: "1.27.5"
           cache: false
 
       - name: Install kind and kustomize
