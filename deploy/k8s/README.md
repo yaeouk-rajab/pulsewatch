@@ -44,6 +44,20 @@ to finish before returning. See the script's own header comment and
 section for the full rollout/migration/agent-compatibility contract this
 enforces.
 
+## Releasing
+
+After a commit's CI run on `main` has published its images, tag that commit:
+
+```
+git tag -a v0.1.0 -m v0.1.0 <commit>
+git push origin v0.1.0
+```
+
+`.github/workflows/release.yml` verifies the build provenance of those images,
+adds the version tag to the same digests (nothing is rebuilt), and creates a
+GitHub Release with the image digests, an SBOM for each image and checksums.
+A version tag that already points at a different image is refused.
+
 ## Rolling back
 
 ```
