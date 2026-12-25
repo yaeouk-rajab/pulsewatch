@@ -60,7 +60,7 @@ load "${FRONTEND_IMAGE}"
 
 if [ "${INGRESS}" = 1 ]; then
   echo "==> Installing ingress-nginx"
-  kubectl apply -f "https://raw.githubusercontent.com/kubernetes/ingress-nginx/${INGRESS_NGINX_VERSION}/deploy/static/provider/kind/deploy.yaml"
+  kubectl apply -f "${INGRESS_MANIFEST:-https://raw.githubusercontent.com/kubernetes/ingress-nginx/${INGRESS_NGINX_VERSION}/deploy/static/provider/kind/deploy.yaml}"
   kubectl -n ingress-nginx rollout status deployment/ingress-nginx-controller --timeout=300s
 fi
 
