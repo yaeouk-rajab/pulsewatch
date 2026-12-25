@@ -265,6 +265,11 @@ jobs:
         working-directory: infra/terraform
         run: terraform fmt -check -diff -recursive
 
+      - name: Every migration is listed for Kubernetes
+        run: |
+          diff <(ls backend/migrations/*.sql | xargs -n1 basename | sort) \
+            <(grep -oE 'backend/migrations/[^ ]+\.sql' deploy/k8s/base/kustomization.yaml | xargs -n1 basename | sort)
+
       - name: kubectl kustomize build (production overlay)
         run: >-
           kubectl kustomize --load-restrictor LoadRestrictionsNone
@@ -316,6 +321,63 @@ jobs:
       - name: sam validate --lint
         run: sam validate --lint
 
+  deploy-kind:
+    name: Deploy to kind (install, smoke test, rollback)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    needs: [backend, frontend]
+    steps:
+      - name: Pull Docker Hub images through mirror.gcr.io
+        # Docker Hub rate-limits anonymous pulls and has outages. As a daemon
+        # registry mirror, mirror.gcr.io (Google's cache of popular Docker
+        # Hub images) is tried first and Docker Hub is the fallback on a
+        # cache miss. registry-mirrors is reloadable, so SIGHUP applies it
+        # without stopping service containers.
+        run: |
+          sudo sh -c '[ -s /etc/docker/daemon.json ] || echo "{}" > /etc/docker/daemon.json'
+          sudo cat /etc/docker/daemon.json \
+            | jq '. + {"registry-mirrors": ["https://mirror.gcr.io"]}' > "$RUNNER_TEMP/daemon.json"
+          sudo cp "$RUNNER_TEMP/daemon.json" /etc/docker/daemon.json
+          sudo systemctl reload docker
+          for _ in $(seq 1 15); do
+            docker info --format '{{.RegistryConfig.Mirrors}}' | grep -q mirror.gcr.io && exit 0
+            sleep 1
+          done
+          echo "::error::Docker did not pick up the registry mirror"
+          exit 1
+
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.26.10"
+          cache: false
+
+      - name: Install kind and kustomize
+        run: |
+          go install sigs.k8s.io/kind@v0.32.0
+          go install sigs.k8s.io/kustomize/kustomize/v5@v5.8.3
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+
+      - name: Build the images under test
+        run: |
+          docker build -t pulsewatch-backend:ci backend
+          docker build -t pulsewatch-frontend:ci frontend
+
+      - name: Create the cluster
+        run: kind create cluster --name pulsewatch --config deploy/k8s/kind-cluster.yaml --wait 180s
+
+      - name: Deploy, smoke test, break, roll back
+        run: deploy/k8s/kind-test.sh pulsewatch-backend:ci pulsewatch-frontend:ci
+
+      - name: Cluster state on failure
+        if: failure()
+        run: |
+          kubectl get pods -A -o wide
+          kubectl -n pulsewatch get events --sort-by=.lastTimestamp | tail -40
+          kubectl -n pulsewatch logs deployment/backend --tail=100
+          kubectl -n pulsewatch logs job/pulsewatch-migrate --tail=50
+
   # Builds and pushes real, pullable images for deploy/k8s/rollout.sh to
   # deploy — 08-deployment-and-operations.md's own Compose section already
   # names "no CD pipeline publishes images anywhere yet" as a real, named
@@ -326,7 +388,7 @@ jobs:
     name: Publish backend/frontend images to GHCR
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    needs: [backend, frontend]
+    needs: [backend, frontend, deploy-kind]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     permissions:
       contents: read
