@@ -268,7 +268,7 @@ jobs:
       - name: Every migration is listed for Kubernetes
         run: |
           diff <(ls backend/migrations/*.sql | xargs -n1 basename | sort) \
-            <(grep -oE 'backend/migrations/[^ ]+\.sql' deploy/k8s/base/kustomization.yaml | xargs -n1 basename | sort)
+            <(grep -oE 'backend/migrations/[0-9]+_[^ ]+\.sql' deploy/k8s/base/kustomization.yaml | xargs -n1 basename | sort)
 
       - name: kubectl kustomize build (production overlay)
         run: >-
