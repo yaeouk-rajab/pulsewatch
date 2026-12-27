@@ -326,6 +326,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     needs: [backend, frontend]
+    outputs:
+      backend-id: ${{ steps.images.outputs.backend }}
+      frontend-id: ${{ steps.images.outputs.frontend }}
     steps:
       - name: Pull Docker Hub images through mirror.gcr.io
         # Docker Hub rate-limits anonymous pulls and has outages. As a daemon
@@ -372,6 +375,26 @@ jobs:
       - name: Deploy, smoke test, break, roll back
         run: deploy/k8s/kind-test.sh pulsewatch-backend:ci pulsewatch-frontend:ci
 
+      # Hand the images that just passed to publish-images, so it pushes these
+      # and never builds its own.
+      - name: Save the tested images
+        id: images
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          for name in backend frontend; do
+            echo "$name=$(docker image inspect --format '{{.Id}}' "pulsewatch-$name:ci")" >> "$GITHUB_OUTPUT"
+          done
+          docker save pulsewatch-backend:ci pulsewatch-frontend:ci | gzip > "$RUNNER_TEMP/tested-images.tar.gz"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          name: tested-images
+          path: ${{ runner.temp }}/tested-images.tar.gz
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0 # already gzipped
+
       - name: Cluster state on failure
         if: failure()
         run: |
@@ -380,12 +403,9 @@ jobs:
           kubectl -n pulsewatch logs deployment/backend --tail=100
           kubectl -n pulsewatch logs job/pulsewatch-migrate --tail=50
 
-  # Builds and pushes real, pullable images for deploy/k8s/rollout.sh to
-  # deploy — 08-deployment-and-operations.md's own Compose section already
-  # names "no CD pipeline publishes images anywhere yet" as a real, named
-  # gap; this closes it for the Kubernetes target specifically. Gated on
-  # both application CI jobs and on push to main only — a PR branch's
-  # untested image is never published.
+  # Publishes the images deploy-kind tested, without building again, for
+  # deploy/k8s/rollout.sh to deploy. Only on push to main: a PR branch's image
+  # is never published.
   publish-images:
     name: Publish backend/frontend images to GHCR
     runs-on: ubuntu-24.04
@@ -398,61 +418,48 @@ jobs:
       attestations: write
       id-token: write # sign the build provenance
     steps:
-      - name: Pull Docker Hub images through mirror.gcr.io
-        # Docker Hub rate-limits anonymous pulls and has outages. As a daemon
-        # registry mirror, mirror.gcr.io (Google's cache of popular Docker
-        # Hub images) is tried first and Docker Hub is the fallback on a
-        # cache miss. registry-mirrors is reloadable, so SIGHUP applies it
-        # without stopping service containers.
-        run: |
-          sudo sh -c '[ -s /etc/docker/daemon.json ] || echo "{}" > /etc/docker/daemon.json'
-          sudo cat /etc/docker/daemon.json \
-            | jq '. + {"registry-mirrors": ["https://mirror.gcr.io"]}' > "$RUNNER_TEMP/daemon.json"
-          sudo cp "$RUNNER_TEMP/daemon.json" /etc/docker/daemon.json
-          sudo systemctl reload docker
-          for _ in $(seq 1 15); do
-            docker info --format '{{.RegistryConfig.Mirrors}}' | grep -q mirror.gcr.io && exit 0
-            sleep 1
-          done
-          echo "::error::Docker did not pick up the registry mirror"
-          exit 1
-
-      - uses: actions/checkout@v7
-
       - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        id: backend
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          context: ./backend
-          push: true
-          tags: |
-            ghcr.io/${{ github.repository_owner }}/pulsewatch-backend:latest
-            ghcr.io/${{ github.repository_owner }}/pulsewatch-backend:${{ github.sha }}
+          name: tested-images
+          path: ${{ runner.temp }}
 
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        id: frontend
-        with:
-          context: ./frontend
-          push: true
-          tags: |
-            ghcr.io/${{ github.repository_owner }}/pulsewatch-frontend:latest
-            ghcr.io/${{ github.repository_owner }}/pulsewatch-frontend:${{ github.sha }}
+      - name: Push the tested images
+        id: push
+        env:
+          BACKEND_ID: ${{ needs.deploy-kind.outputs.backend-id }}
+          FRONTEND_ID: ${{ needs.deploy-kind.outputs.frontend-id }}
+        run: |
+          gunzip -c "$RUNNER_TEMP/tested-images.tar.gz" | docker load
+          for pair in "backend $BACKEND_ID" "frontend $FRONTEND_ID"; do
+            read -r name tested <<<"$pair"
+            loaded="$(docker image inspect --format '{{.Id}}' "pulsewatch-$name:ci")"
+            [ "$loaded" = "$tested" ] || { echo "::error::$name is not the tested image"; exit 1; }
+            image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/pulsewatch-$name"
+            for tag in latest "$GITHUB_SHA"; do
+              docker tag "pulsewatch-$name:ci" "$image:$tag"
+              docker push "$image:$tag"
+            done
+            digest="$(docker buildx imagetools inspect "$image:$GITHUB_SHA" --format '{{.Manifest.Digest}}')"
+            echo "$name=$digest" >> "$GITHUB_OUTPUT"
+            echo "published $image@$digest (tested image $tested)"
+          done
 
-      # Signed here, by the job that built the images; release.yml verifies it.
+      # Signed by the CI run that built and tested the images; release.yml verifies it.
       - uses: actions/attest@v4
         with:
           subject-name: ghcr.io/${{ github.repository_owner }}/pulsewatch-backend
-          subject-digest: ${{ steps.backend.outputs.digest }}
+          subject-digest: ${{ steps.push.outputs.backend }}
           push-to-registry: true
           create-storage-record: false
       - uses: actions/attest@v4
         with:
           subject-name: ghcr.io/${{ github.repository_owner }}/pulsewatch-frontend
-          subject-digest: ${{ steps.frontend.outputs.digest }}
+          subject-digest: ${{ steps.push.outputs.frontend }}
           push-to-registry: true
           create-storage-record: false
