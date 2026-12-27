@@ -184,9 +184,9 @@ recorded there):
 5. **`codeql`** — static analysis, `go` and `javascript-typescript`.
 6. **`iac-and-k8s-manifests-validate`** — `terraform fmt -check`, a real
    offline `kubectl kustomize` build of the production overlay.
-7. **`publish-images`** — gated on jobs 1 and 2 passing, and on `push` to
-   `main` only (never a PR branch) — builds and pushes real images to
-   `ghcr.io`.
+7. **`publish-images`** — gated on jobs 1 and 2 and the kind deployment test
+   passing, and on `push` to `main` only (never a PR branch) — pushes to
+   `ghcr.io` the images that test ran, without building them again.
 
 `-p 1` on the backend `go test` step (serializing package test binaries)
 is itself a quality-gate decision with its own paper trail, not an

@@ -16,8 +16,9 @@ Docker Compose local/dev path documented in
    chosen hostname pointing at the ingress controller's external
    IP/LoadBalancer.
 4. Backend and frontend images published somewhere this cluster can pull
-   from — `.github/workflows/ci.yml`'s `publish-images` job builds and
-   pushes both to GHCR on every push to `main`.
+   from — `.github/workflows/ci.yml`'s `publish-images` job pushes
+   to GHCR, on every push to `main`, the images the kind deployment test
+   built and passed with.
 
 ## First-time setup
 
